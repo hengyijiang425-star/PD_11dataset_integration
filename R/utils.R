@@ -32,6 +32,13 @@ SET <- list(
   knn_k = 15,                      # label transfer from sketch to all cells
   min_shared_genes = 5000
 )
+
+# Full run on a cluster: `export PD_RUN=full` before Rscript (see cluster/README_cayuga.md). Nothing else needs editing.
+if (identical(Sys.getenv("PD_RUN"), "full")) {
+  SET$max_cells_per_sample <- Inf; SET$integration_mode <- "sketch"; SET$integrate_cells_per_sample <- Inf
+  if (!SET$use_bpcells) stop("PD_RUN=full needs BPCells (on-disk counts). Install it first: see cluster/README_cayuga.md")
+  message("PD_RUN=full: all nuclei, sketch integration, BPCells on-disk counts")
+}
 DIR <- list(raw = "data/raw", proc = "data/processed", counts = "data/counts",
             res = "results", plot = "plots", cfg = "config")
 for (d in DIR) dir.create(d, recursive = TRUE, showWarnings = FALSE)

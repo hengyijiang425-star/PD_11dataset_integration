@@ -2,7 +2,7 @@
 
 Re-processes 11 public Parkinson's disease single-nucleus RNA-seq datasets (midbrain/SN, cortex, striatum/basal forebrain) with **one** pipeline: the same QC, one Harmony integration, and one cell-type naming scheme. Every cluster is labelled from a **marker set**, never from a single gene. Two downstream analyses then compare PD and control donors: cell-type composition and pseudobulk differential expression.
 
-> **Status (20 Nov 2026): test run.** Every step runs end to end on a laptop, but on a subsample: at most 300 nuclei loaded per sample, and 200 per donor from integration onward. All numbers below come from this test run. The full run (~1.5 M nuclei) is planned for the Cayuga cluster.
+> **Status (2 Dec 2026): test run; full-run scripts for Cayuga ready (`cluster/`).** Every step runs end to end on a laptop, but on a subsample: at most 300 nuclei loaded per sample, and 200 per donor from integration onward. All numbers below come from this test run. The full run (~1.5 M nuclei) is planned for the Cayuga cluster.
 >
 > **No data are in this repository**: no raw or processed counts, Seurat objects or result tables. `data/`, `results/` and `plots/` are git-ignored. The notebooks hold the outputs as they were when the notebooks ran.
 
@@ -79,7 +79,16 @@ python analysis/05_DE_covariates.py Oligo cov   # midbrain DE with age, sex, PMI
 python analysis/06_DA_subtypes.py        # SOX6 / AGTR1 / CALB1 detection in every DA nucleus
 python analysis/07_disease_composition.py  # PDD, DLB, LBD, AD vs control composition
 python analysis/08_followup_figures.py
+# update (2 Dec)
+python analysis/12_sex_check.py          # XIST vs Y genes per donor; DDX3Y in oligodendrocytes by sex
+python analysis/11_pathway_enrichment.py # GSEA + ORA on the covariate DE (MSigDB v7.5.1 via msigdbr data)
+python analysis/10_DA_subclusters.py extract && python analysis/10_DA_subclusters.py cluster 0.5
+python analysis/13_dec_figures.py
 ```
+
+### Full run on Cayuga
+
+`cluster/README_cayuga.md`: environment (`cluster/setup_env.sh`), SLURM job (`cluster/run_full.sbatch`), data transfer. `export PD_RUN=full` switches `R/utils.R` to all nuclei, sketch integration and BPCells; no code edits.
 
 Python packages: pandas, numpy, scipy, statsmodels, matplotlib, adjustText, pydeseq2, rdata (reads the per-sample `.rds` counts).
 
@@ -92,6 +101,7 @@ Python packages: pandas, numpy, scipy, statsmodels, matplotlib, adjustText, pyde
 | `03_composition_test.ipynb` | PD vs control composition test; midbrain DA neurons per donor |
 | `04_pseudobulk_DE.ipynb` | DE summary, volcano plots, top genes, stress-gene caveat |
 | `05_followup.ipynb` | PDGFRA check, DE with age/sex/PMI, DA subtypes, other Lewy-body diagnoses |
+| `06_dec_update.ipynb` | Sex-label check and DDX3Y, pathway enrichment, DA subclusters |
 
 ## Results so far (test run)
 
@@ -106,12 +116,16 @@ Python packages: pandas, numpy, scipy, statsmodels, matplotlib, adjustText, pyde
   - *DE with age, sex, PMI* (same midbrain donors): DE genes drop (Oligo 1,924 → 555, Micro_PVM 113 → 34, Astro 60 → 33, OPC 28 → 0); fold changes correlate 0.80–0.96. Most heat-shock genes lose significance in microglia and astrocytes, some stay in oligodendrocytes. PMI is the same in PD and control (median 16 h). Robust genes: GPNMB, CALCOCO2, NUPR1 (microglia), PSAT1, SLC7A11 (astrocytes), SLC38A2, IRS2, ABCC8 (oligodendrocytes).
   - *DA subtypes*: AGTR1+ share of DA nuclei 27 % → 8 % in PD (21 donors with ≥ 10 DA nuclei, lower in 3/3 datasets, p = 0.02; with ≥ 5 DA nuclei, 31 donors, p = 0.08). CALB1+ unchanged, as in Kamath 2022.
   - *Other Lewy-body diagnoses*: 4–6 donors per group from single datasets; nothing passes FDR. Cortical microglia up in PD and PDD.
+- **Update (2 Dec):**
+  - *Sex labels*: RNA sex (XIST vs Y genes) matches metadata in 134/134 donors; 69 donors without metadata sex can be assigned from RNA; GSE235330 channels are pooled (mixed sex). DDX3Y in male midbrain oligodendrocytes is higher in PD in 7/7 datasets (log2FC 1.13, p < 1e-4, n = 72; DDX3X 0.36): a real male PD signal, not a label error.
+  - *Pathways* (GSEA on `~ dataset + age + sex + PMI + condition`): astrocytes 71 sets down (oxidative phosphorylation, KEGG Parkinson's disease = mostly OXPHOS genes, selective autophagy, mitophagy); oligodendrocytes 23 sets up (chaperone-mediated folding, HSF1, TAK1/NF-κB, TLR signalling); microglia: MHC-II down (GSEA), macroautophagy genes up (ORA: CALCOCO2, NUPR1, PIK3CA, SNX30); OPC none.
+  - *DA subclusters* (1,212 nuclei): clusters follow dataset and sorting; SOX6/AGTR1-rich clusters not different by donor (p = 0.33). The per-nucleus AGTR1 readout stays the main one until the full run.
 
 ## Open issues / questions
 
 1. **Test scale only.** With ≤ 200 nuclei per donor, many donors have 0–5 DA neurons. The DA_Neu DE result (9 donors) is underpowered. Everything has to be repeated in the full run.
-2. **Full run not set up yet.** Plan: Cayuga (`scu-cpu`, 768 GB nodes), `integration_mode = "sketch"`, which needs BPCells (not installed on the laptop). `presto` is also missing, so marker DE falls back to `FindAllMarkers` (slow).
-3. **DE confounders.** The main DE model is `~ dataset + condition`. Heat-shock genes (DNAJA1, DNAJB6, CHORDC1, PTGES3) go up and CIRBP goes down in every glial type. Adding age, sex and PMI (`05_DE_covariates.py`, donors with all three) removes part of this but not all of it in oligodendrocytes, and PMI does not differ between groups. Next: agonal state / cause of death where available. DDX3Y (Y-linked) stays DE in oligodendrocytes, so sex labels need checking.
+2. **Full run: scripts ready, not yet submitted.** `cluster/` has the environment, SLURM job and guide; still to check on first login: R module name, `scu-cpu` time limit, internet on compute nodes.
+3. **DE confounders.** The main DE model is `~ dataset + condition`. Heat-shock genes (DNAJA1, DNAJB6, CHORDC1, PTGES3) go up and CIRBP goes down in every glial type. Adding age, sex and PMI (`05_DE_covariates.py`, donors with all three) removes part of this but not all of it in oligodendrocytes, and PMI does not differ between groups. Next: agonal state / cause of death where available. Sex labels checked (2 Dec): correct; DDX3Y is a male-specific PD signal. The astrocyte OXPHOS decrease needs a check against nuclear-RNA quality and ambient RNA.
 4. **Sorted libraries.** Neuron-sorted libraries inflate neuron fractions. For now they are excluded only in the composition analysis (metadata `enriched = TRUE`, plus midbrain libraries with > 40 % neurons). The 4 GSE253462 sorted libraries are not yet flagged in `config/sample_metadata.csv`, and the > 40 % rule is not yet part of the R pipeline.
 5. **GSE235330** has no donor or region per cell yet, so it is used for annotation only, not for PD vs control.
 6. **Striatum** has one dataset with 4 PD vs 4 control donors, which is too few for DE.
