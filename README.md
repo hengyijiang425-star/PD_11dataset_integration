@@ -2,7 +2,7 @@
 
 Re-processes 11 public Parkinson's disease single-nucleus RNA-seq datasets (midbrain/SN, cortex, striatum/basal forebrain) with **one** pipeline: the same QC, one Harmony integration, and one cell-type naming scheme. Every cluster is labelled from a **marker set**, never from a single gene. Two downstream analyses then compare PD and control donors: cell-type composition and pseudobulk differential expression.
 
-> **Status (2 Dec 2026): test run; full-run scripts for Cayuga ready (`cluster/`).** Every step runs end to end on a laptop, but on a subsample: at most 300 nuclei loaded per sample, and 200 per donor from integration onward. All numbers below come from this test run. The full run (~1.5 M nuclei) is planned for the Cayuga cluster.
+> **Status (4 Dec 2026): test run; full-run scripts for Cayuga ready (`cluster/`).** Every step runs end to end on a laptop, but on a subsample: at most 300 nuclei loaded per sample, and 200 per donor from integration onward. All numbers below come from this test run. The full run (~1.5 M nuclei) is planned for the Cayuga cluster.
 >
 > **No data are in this repository**: no raw or processed counts, Seurat objects or result tables. `data/`, `results/` and `plots/` are git-ignored. The notebooks hold the outputs as they were when the notebooks ran.
 
@@ -84,6 +84,13 @@ python analysis/12_sex_check.py          # XIST vs Y genes per donor; DDX3Y in o
 python analysis/11_pathway_enrichment.py # GSEA + ORA on the covariate DE (MSigDB v7.5.1 via msigdbr data)
 python analysis/10_DA_subclusters.py extract && python analysis/10_DA_subclusters.py cluster 0.5
 python analysis/13_dec_figures.py
+# update (4 Dec)
+python analysis/14_oxphos_ambient.py     # astrocyte OXPHOS vs ambient neuronal RNA and depth
+python analysis/15_ddx3y_celltypes.py    # DDX3Y and other Y genes by cell type, male donors
+python analysis/16_DE_sex_all_donors.py Oligo      # DESeq2 ~ dataset + sex + condition on all midbrain donors (sex from RNA)
+python analysis/17_leave_one_dataset_out.py Oligo ABCC8,IRS2,SLC38A2,DDX3Y
+python analysis/18_lodo_composition.py   # leave-one-dataset-out for DA neuron loss
+python analysis/19_dec4_figures.py
 ```
 
 ### Full run on Cayuga
@@ -102,6 +109,7 @@ Python packages: pandas, numpy, scipy, statsmodels, matplotlib, adjustText, pyde
 | `04_pseudobulk_DE.ipynb` | DE summary, volcano plots, top genes, stress-gene caveat |
 | `05_followup.ipynb` | PDGFRA check, DE with age/sex/PMI, DA subtypes, other Lewy-body diagnoses |
 | `06_dec_update.ipynb` | Sex-label check and DDX3Y, pathway enrichment, DA subclusters |
+| `07_dec4_robustness.ipynb` | OXPHOS vs ambient RNA, DDX3Y by cell type, all-donor DE, leave-one-dataset-out |
 
 ## Results so far (test run)
 
@@ -120,12 +128,17 @@ Python packages: pandas, numpy, scipy, statsmodels, matplotlib, adjustText, pyde
   - *Sex labels*: RNA sex (XIST vs Y genes) matches metadata in 134/134 donors; 69 donors without metadata sex can be assigned from RNA; GSE235330 channels are pooled (mixed sex). DDX3Y in male midbrain oligodendrocytes is higher in PD in 7/7 datasets (log2FC 1.13, p < 1e-4, n = 72; DDX3X 0.36): a real male PD signal, not a label error.
   - *Pathways* (GSEA on `~ dataset + age + sex + PMI + condition`): astrocytes 71 sets down (oxidative phosphorylation, KEGG Parkinson's disease = mostly OXPHOS genes, selective autophagy, mitophagy); oligodendrocytes 23 sets up (chaperone-mediated folding, HSF1, TAK1/NF-κB, TLR signalling); microglia: MHC-II down (GSEA), macroautophagy genes up (ORA: CALCOCO2, NUPR1, PIK3CA, SNX30); OPC none.
   - *DA subclusters* (1,212 nuclei): clusters follow dataset and sorting; SOX6/AGTR1-rich clusters not different by donor (p = 0.33). The per-nucleus AGTR1 readout stays the main one until the full run.
+- **Update (4 Dec), robustness:**
+  - *Astrocyte OXPHOS*: score (log2 share of Hallmark OXPHOS counts) lower in PD astrocytes (−0.13, p = 0.035, 68 donors), unchanged after adding neuronal ambient RNA and depth (p = 0.035); ambient neuronal RNA in astrocytes is the same in PD and control (p = 0.95). Not lower in oligodendrocytes or microglia; slightly higher in OPCs.
+  - *DDX3Y by cell type (males)*: strongest in oligodendrocytes (log2FC 1.13), same direction in astrocytes (0.63, p = 0.05); UTY, KDM5D, EIF1AY not up, so the effect is gene-specific.
+  - *All midbrain donors with RNA sex* (`~ dataset + sex + condition`, up to 51 vs 62 donors): GPNMB, CALCOCO2, PSAT1, SLC7A11, SLC38A2, IRS2, ABCC8, DDX3Y all padj < 0.05; heat-shock genes return without age/PMI.
+  - *Leave one dataset out*: DA loss (max p 0.014) and the 9 key genes keep their direction and p < 0.05 with any one of 7 datasets removed (weakest: GPNMB, p = 0.041).
 
 ## Open issues / questions
 
 1. **Test scale only.** With ≤ 200 nuclei per donor, many donors have 0–5 DA neurons. The DA_Neu DE result (9 donors) is underpowered. Everything has to be repeated in the full run.
 2. **Full run: scripts ready, not yet submitted.** `cluster/` has the environment, SLURM job and guide; still to check on first login: R module name, `scu-cpu` time limit, internet on compute nodes.
-3. **DE confounders.** The main DE model is `~ dataset + condition`. Heat-shock genes (DNAJA1, DNAJB6, CHORDC1, PTGES3) go up and CIRBP goes down in every glial type. Adding age, sex and PMI (`05_DE_covariates.py`, donors with all three) removes part of this but not all of it in oligodendrocytes, and PMI does not differ between groups. Next: agonal state / cause of death where available. Sex labels checked (2 Dec): correct; DDX3Y is a male-specific PD signal. The astrocyte OXPHOS decrease needs a check against nuclear-RNA quality and ambient RNA.
+3. **DE confounders.** The main DE model is `~ dataset + condition`. Heat-shock genes (DNAJA1, DNAJB6, CHORDC1, PTGES3) go up and CIRBP goes down in every glial type. Adding age, sex and PMI (`05_DE_covariates.py`, donors with all three) removes part of this but not all of it in oligodendrocytes, and PMI does not differ between groups. Next: agonal state / cause of death where available. Sex labels checked (2 Dec): correct; DDX3Y is a male-specific PD signal. Astrocyte OXPHOS decrease checked against ambient neuronal RNA and depth (4 Dec): unchanged; still to check at single-nucleus level.
 4. **Sorted libraries.** Neuron-sorted libraries inflate neuron fractions. For now they are excluded only in the composition analysis (metadata `enriched = TRUE`, plus midbrain libraries with > 40 % neurons). The 4 GSE253462 sorted libraries are not yet flagged in `config/sample_metadata.csv`, and the > 40 % rule is not yet part of the R pipeline.
 5. **GSE235330** has no donor or region per cell yet, so it is used for annotation only, not for PD vs control.
 6. **Striatum** has one dataset with 4 PD vs 4 control donors, which is too few for DE.
